@@ -58,7 +58,8 @@ function loadSavedCounterparties(): SavedCounterparty[] {
       typeof item === 'object' &&
       item !== null &&
       typeof (item as SavedCounterparty).input === 'string' &&
-      typeof (item as SavedCounterparty).name === 'string',
+      typeof (item as SavedCounterparty).name === 'string' &&
+      detectInputType((item as SavedCounterparty).input) !== null,
   );
 }
 
@@ -890,7 +891,7 @@ export function FederationTool() {
 
   const saveCounterparty = () => {
     const value = input.trim();
-    if (!value) return;
+    if (!detectInputType(value)) return;
     const name = counterpartyName.trim() || value;
     setSavedCounterparties((current) =>
       [{ input: value, name }, ...current.filter((contact) => contact.input !== value)].slice(
