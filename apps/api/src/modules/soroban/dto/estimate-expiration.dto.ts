@@ -143,7 +143,7 @@ export class BulkEstimateDto {
 
   @ApiProperty({
     description:
-      'Target network to query. Dictates whether `STELLAR_HORIZON_URL` (testnet) or `STELLAR_HORIZON_MAINNET_URL` (mainnet) is queried for ledger information.',
+      'Target network to query. Uses the configured Soroban RPC endpoint for testnet or mainnet.',
     enum: ['testnet', 'mainnet'],
     default: 'testnet',
     example: 'testnet',
@@ -350,10 +350,10 @@ export class BulkExpirationResultResponseDto {
 
   @ApiProperty({
     description: 'Contract health status',
-    enum: ['healthy', 'warning', 'critical', 'error'],
+    enum: ['healthy', 'warning', 'critical', 'expired', 'error'],
     example: 'healthy',
   })
-  status: 'healthy' | 'warning' | 'critical' | 'error';
+  status: 'healthy' | 'warning' | 'critical' | 'expired' | 'error';
 
   @ApiPropertyOptional({
     description: 'Error message if query failed for this address',
