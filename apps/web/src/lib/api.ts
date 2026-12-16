@@ -643,10 +643,11 @@ export async function fetchPlaygroundSpec(provider: PlaygroundProvider) {
   }>(`/playground/spec/${provider}`);
 }
 
-export async function proxyPlaygroundRequest(dto: PlaygroundProxyRequest) {
+export async function proxyPlaygroundRequest(dto: PlaygroundProxyRequest, signal?: AbortSignal) {
   return apiFetch<PlaygroundProxyResult>('/playground/proxy', {
     method: 'POST',
     body: JSON.stringify(dto),
+    signal,
   });
 }
 

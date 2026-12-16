@@ -39,6 +39,8 @@ interface HistoryEntry {
   status: number | null;
   latencyMs: number;
   timestamp: number;
+  provider: PlaygroundProvider;
+  endpoint: Endpoint;
 }
 
 export function PlaygroundTool() {
@@ -53,8 +55,11 @@ export function PlaygroundTool() {
   const [response, setResponse] = useState<PlaygroundProxyResult | null>(null);
   const [requestError, setRequestError] = useState<string | null>(null);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
+  const [selectedProvider, setSelectedProvider] = useState<PlaygroundProvider>('fluxa');
+  const [abortController, setAbortController] = useState<AbortController | null>(null);
 
   const loadSpec = useCallback(async (p: PlaygroundProvider) => {
+    setSelectedProvider(p);
     setSpecLoading(true);
     setSpecError(null);
     setSpec(null);
@@ -73,13 +78,15 @@ export function PlaygroundTool() {
   }, []);
 
   useEffect(() => {
-    void loadSpec(provider);
-  }, [provider, loadSpec]);
+    void loadSpec(selectedProvider);
+  }, [selectedProvider, loadSpec]);
 
   const handleSelectEndpoint = (endpoint: Endpoint) => {
     setSelectedEndpoint(endpoint);
     setResponse(null);
     setRequestError(null);
+    // Reset request builder state when switching endpoints (Issue 740)
+    // The RequestBuilder key will force a re mount with new endpoint
   };
 
   const handleSend = async (config: {
@@ -90,9 +97,19 @@ export function PlaygroundTool() {
   }) => {
     if (!selectedEndpoint) return;
 
+    // Cancel any in-flight request from a previous endpoint switch
+    if (abortController) {
+      abortController.abort();
+      setAbortController(null);
+    }
+
     setRequestLoading(true);
     setResponse(null);
     setRequestError(null);
+
+    // Create new abort controller for this request
+    const controller = new AbortController();
+    setAbortController(controller);
 
     let resolvedPath = selectedEndpoint.path;
     for (const [key, value] of Object.entries(config.pathParams)) {
@@ -106,19 +123,20 @@ export function PlaygroundTool() {
       } catch {
         setRequestError('Invalid JSON in request body');
         setRequestLoading(false);
+        setAbortController(null);
         return;
       }
     }
 
     try {
       const result = await proxyPlaygroundRequest({
-        provider,
+        provider: selectedProvider,
         method: selectedEndpoint.method,
         path: resolvedPath,
         query: Object.keys(config.queryParams).length > 0 ? config.queryParams : undefined,
         body: parsedBody,
         headers: Object.keys(config.headers).length > 0 ? config.headers : undefined,
-      });
+      }, controller.signal);
 
       setResponse(result);
 
@@ -129,10 +147,18 @@ export function PlaygroundTool() {
           status: result.status,
           latencyMs: result.latencyMs,
           timestamp: Date.now(),
+          provider: selectedProvider,
+          endpoint: selectedEndpoint,
         };
         return [entry, ...prev].slice(0, 10);
       });
     } catch (err) {
+      // Ignore abort errors (from endpoint switch)
+      if (err instanceof Error && err.name === 'AbortError') {
+        setAbortController(null);
+        setRequestLoading(false);
+        return;
+      }
       const message = err instanceof Error ? err.message : 'Request failed';
       setRequestError(message);
 
@@ -143,16 +169,22 @@ export function PlaygroundTool() {
           status: null,
           latencyMs: 0,
           timestamp: Date.now(),
+          provider: selectedProvider,
+          endpoint: selectedEndpoint,
         };
         return [entry, ...prev].slice(0, 10);
       });
     } finally {
+      // Only clear abort controller if it's still the same one
+      if (abortController === controller) {
+        setAbortController(null);
+      }
       setRequestLoading(false);
     }
   };
 
   const handleProviderChange = (p: PlaygroundProvider) => {
-    setProvider(p);
+    setSelectedProvider(p);
   };
 
   if (!spec && specLoading) {
@@ -166,9 +198,9 @@ export function PlaygroundTool() {
   if (specError && !spec) {
     return (
       <ToolEmptyState
-        message={`Failed to load the ${provider === 'fluxa' ? 'Fluxa' : 'CrowdPay'} API specification. ${specError}`}
+        message={`Failed to load the ${selectedProvider === 'fluxa' ? 'Fluxa' : 'CrowdPay'} API specification. ${specError}`}
         exampleLabel="Retry"
-        onExample={() => void loadSpec(provider)}
+        onExample={() => void loadSpec(selectedProvider)}
       />
     );
   }
@@ -176,8 +208,8 @@ export function PlaygroundTool() {
   return (
     <div className="space-y-4">
       <div className="flex items-center gap-3">
-        <ApiSelector selected={provider} onSelect={handleProviderChange} className="flex-1" />
-        <KeyManager provider={provider} />
+        <ApiSelector selected={selectedProvider} onSelect={handleProviderChange} className="flex-1" />
+        <KeyManager provider={selectedProvider} />
       </div>
 
       {spec && (
@@ -200,7 +232,7 @@ export function PlaygroundTool() {
                       path={selectedEndpoint.path}
                       body=""
                       useAuth={useAuth}
-                      provider={provider}
+                      provider={selectedProvider}
                     />
                   </div>
                   <RequestBuilder
@@ -212,6 +244,7 @@ export function PlaygroundTool() {
                     onUseAuthChange={setUseAuth}
                     onSend={(config) => void handleSend(config)}
                     loading={requestLoading}
+                    key={selectedEndpoint?.path + selectedEndpoint?.method}
                   />
                 </div>
 
@@ -230,7 +263,15 @@ export function PlaygroundTool() {
 
       {history.length > 0 && (
         <div className="rounded-lg border border-border p-3">
-          <RequestHistory history={history} onSelect={() => {}} />
+          <RequestHistory
+            history={history}
+            onSelect={(entry) => {
+              setSelectedEndpoint(entry.endpoint);
+              setSelectedProvider(entry.provider);
+              setResponse(null);
+              setRequestError(null);
+            }}
+          />
         </div>
       )}
     </div>
