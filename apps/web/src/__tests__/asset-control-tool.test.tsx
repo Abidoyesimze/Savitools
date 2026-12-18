@@ -1,12 +1,13 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { AssetControlTool } from '@/components/tools/asset-control-tool';
-import { buildAccountFlagsXdr, getAssetControlFlags, getAssetTrustlines } from '@/lib/api';
+import { buildClawbackXdr, buildAccountFlagsXdr, getAssetControlFlags, getAssetTrustlines } from '@/lib/api';
 
 jest.mock('@/lib/api', () => ({
   getAssetControlFlags: jest.fn(),
   getAssetTrustlines: jest.fn(),
   buildAccountFlagsXdr: jest.fn(),
+  buildClawbackXdr: jest.fn(),
   assetControlComposerLink: jest.fn(() => '/composer?operation=setOptions'),
 }));
 
@@ -84,6 +85,43 @@ describe('AssetControlTool', () => {
     await userEvent.click(screen.getByRole('button', { name: /load asset/i }));
     expect(await screen.findByRole('button', { name: /edit flags/i })).toBeDisabled();
     expect(buildFlags).not.toHaveBeenCalled();
+  });
+
+  it('keeps a rejected clawback amount editable until the preview succeeds', async () => {
+    const account = 'G' + 'B'.repeat(55);
+    getTrustlines.mockResolvedValueOnce({
+      asset: flags.asset, total: 1, fetched: 1, pages: 1, truncated: false,
+      trustlines: [{
+        account, balance: '10', limit: '20', authorized: true,
+        authorizedToMaintainLiabilities: false, clawbackEnabled: true,
+      }],
+    });
+    const build = jest.mocked(buildClawbackXdr);
+    build.mockRejectedValueOnce(new Error('Amount exceeds balance')).mockResolvedValueOnce({
+      xdr: 'AAAA',
+      network: 'testnet',
+      networkPassphrase: 'Test SDF Network ; September 2015',
+      sourceAccount: issuer,
+      sequence: '1',
+      operationType: 'clawback',
+      operation: { amount: '5' },
+      summary: 'Claw back 5 USDC',
+      unsigned: true,
+    });
+    render(<AssetControlTool />);
+    await loadAsset();
+    await userEvent.click(await screen.findByRole('button', { name: 'Clawback' }));
+    const amount = screen.getByPlaceholderText('amount');
+    await userEvent.type(amount, '15');
+    await userEvent.click(screen.getByRole('button', { name: 'Build' }));
+    expect(await screen.findByText('Amount exceeds balance')).toBeInTheDocument();
+    expect(amount).toHaveValue('15');
+    await userEvent.clear(amount);
+    await userEvent.type(amount, '5');
+    await userEvent.click(screen.getByRole('button', { name: 'Build' }));
+    expect(await screen.findByRole('heading', { name: 'Clawback' })).toBeInTheDocument();
+    expect(build).toHaveBeenLastCalledWith('USDC', issuer, { account, amount: '5' });
+    expect(screen.queryByPlaceholderText('amount')).not.toBeInTheDocument();
   });
 
   it('shows a build error without opening an XDR preview', async () => {

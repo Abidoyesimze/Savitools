@@ -20,7 +20,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { FederationTool } from '@/components/tools/federation-tool';
 import { BROWSER_STORAGE_KEYS } from '@/lib/browser-storage';
-import { resolveFederation } from '@/lib/api';
+import { fetchSepSupport, fetchStellarToml, resolveFederation } from '@/lib/api';
 
 // ---------------------------------------------------------------------------
 // Module mocks
@@ -273,4 +273,33 @@ describe('federation counterparty storage — malformed-entry rejection', () => 
       });
     });
   });
+});
+
+it('shows independent results and retries only the failed federation lookup', async () => {
+  resolveMock.mockRejectedValueOnce(new Error('Federation endpoint unavailable'));
+  resolveMock.mockResolvedValueOnce(FED_RESULT);
+  const toml = jest.mocked(fetchStellarToml);
+  const sep = jest.mocked(fetchSepSupport);
+  toml.mockClear().mockResolvedValueOnce({
+    version: null, networkPassphrase: null, federationServer: null, transferServer: null,
+    transferServerSep0024: null, webAuthEndpoint: null, directPaymentServer: null,
+    accounts: [], currencies: [], validators: [], documentation: null,
+    fetchLatencyMs: 10, validationWarnings: [],
+  });
+  sep.mockClear().mockResolvedValueOnce({ seps: [] });
+
+  renderTool();
+  await lookupAndWaitForSaveButton('bob*example.com');
+  expect(await screen.findByText('Federation lookup failed')).toBeInTheDocument();
+  expect(screen.getByText('stellar.toml', { exact: true })).toBeInTheDocument();
+  expect(screen.getByText('SEP Support', { exact: true })).toBeInTheDocument();
+  const retry = await screen.findByRole('button', { name: 'Retry Federation lookup' });
+  fireEvent.change(screen.getByPlaceholderText(/federation address/i), {
+    target: { value: 'new.example.com' },
+  });
+  fireEvent.click(retry);
+  await waitFor(() => expect(screen.queryByText('Federation lookup failed')).not.toBeInTheDocument());
+  expect(resolveMock).toHaveBeenLastCalledWith('bob*example.com');
+  expect(toml).toHaveBeenCalledTimes(1);
+  expect(sep).toHaveBeenCalledTimes(1);
 });

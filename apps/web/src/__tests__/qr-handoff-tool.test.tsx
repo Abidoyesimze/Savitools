@@ -2,7 +2,7 @@
  * QR handoff UI (Savitura/Savitools#344): the camera-denial fallback and the
  * review-before-accept flow, including the blocked changed-body import.
  */
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
   Account,
@@ -64,6 +64,36 @@ describe('QrHandoffTool', () => {
 
   beforeEach(() => {
     getUserMedia.mockReset();
+  });
+
+  it('stops every track when permission resolves after unmount', async () => {
+    let grantPermission!: (stream: Pick<MediaStream, 'getTracks'>) => void;
+    getUserMedia.mockReturnValue(new Promise((resolve) => {
+      grantPermission = resolve;
+    }));
+    const tracks = [{ stop: jest.fn() }, { stop: jest.fn() }];
+    const { unmount } = render(<QrHandoffTool />);
+    await userEvent.click(screen.getByRole('button', { name: 'Start camera' }));
+    unmount();
+    await act(async () => {
+      grantPermission({ getTracks: () => tracks as unknown as MediaStreamTrack[] });
+    });
+    for (const track of tracks) expect(track.stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts scanning and releases the stream when stopped', async () => {
+    const play = jest.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
+    try {
+      const stop = jest.fn();
+      getUserMedia.mockResolvedValue({ getTracks: () => [{ stop }] });
+      render(<QrHandoffTool />);
+      await userEvent.click(screen.getByRole('button', { name: 'Start camera' }));
+      await userEvent.click(await screen.findByRole('button', { name: 'Stop camera' }));
+      expect(stop).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole('button', { name: 'Start camera' })).toBeEnabled();
+    } finally {
+      play.mockRestore();
+    }
   });
 
   it('keeps the paste and file fallbacks usable when the camera is denied', async () => {

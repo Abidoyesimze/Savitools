@@ -150,6 +150,7 @@ export function AssetControlTool() {
         setTrustlines(result);
       } catch (err: unknown) {
         setActionError({ message: message(err), code: errorCode(err) });
+        return false;
       } finally {
         setLoadingTrustlines(false);
       }
@@ -203,6 +204,7 @@ export function AssetControlTool() {
       try {
         const operation = await build();
         setPreview({ title, operation, composerHref: compose(operation) });
+        return true;
       } catch (err: unknown) {
         setActionError({ message: message(err), code: errorCode(err) });
       } finally {
@@ -252,7 +254,9 @@ export function AssetControlTool() {
             account: row.account,
             amount: clawbackAmount,
           }),
-      ).then(() => setClawbackFor(null)),
+      ).then((built) => {
+        if (built) setClawbackFor((current) => current === row.account ? null : current);
+      }),
     [clawbackAmount, code, issuer, runBuild],
   );
 

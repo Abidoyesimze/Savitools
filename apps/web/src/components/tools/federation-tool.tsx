@@ -802,6 +802,7 @@ export function FederationTool() {
   const searchParams = useSearchParams();
   const initialQuery = searchParams.get('query') ?? '';
   const initialLookupStarted = useRef(false);
+  const lookupRequest = useRef(0);
   const { copied, copy } = useCopy();
   const [input, setInput] = useState(initialQuery);
   const [counterpartyName, setCounterpartyName] = useState('');
@@ -812,6 +813,10 @@ export function FederationTool() {
   const [fedData, setFedData] = useState<FederationResolveResult | null>(null);
   const [tomlData, setTomlData] = useState<TomlResult | null>(null);
   const [sepData, setSepData] = useState<SepResult | null>(null);
+
+  const [failedChecks, setFailedChecks] = useState<
+    Record<string, { message: string; retry: () => Promise<void> }>
+  >({});
 
   const detectedType = input.trim() ? detectInputType(input.trim()) : null;
 
@@ -827,54 +832,64 @@ export function FederationTool() {
       return;
     }
 
+    const request = ++lookupRequest.current;
+    const isCurrent = () => lookupRequest.current === request;
     setLoading(true);
     setError(null);
+    setFailedChecks({});
     setFedData(null);
     setTomlData(null);
     setSepData(null);
 
-    try {
-      const cleanDomain =
-        type === 'domain' ? stripProtocol(v) : type === 'federation' ? v.split('*')[1] : null;
-
-      const fedPromise = resolveFederation(v);
-      const tomlPromise = cleanDomain ? fetchStellarToml(cleanDomain) : null;
-      const sepPromise = cleanDomain ? fetchSepSupport(cleanDomain) : null;
-
-      const results = await Promise.allSettled([fedPromise, tomlPromise, sepPromise]);
-
-      const fedResult = results[0];
-      if (fedResult.status === 'fulfilled') {
-        setFedData(fedResult.value);
-
-        const domain = fedResult.value.homeDomain;
-        if (domain && !cleanDomain) {
-          const extraResults = await Promise.allSettled([
-            fetchStellarToml(domain),
-            fetchSepSupport(domain),
-          ]);
-          if (extraResults[0].status === 'fulfilled') setTomlData(extraResults[0].value);
-          if (extraResults[1].status === 'fulfilled') setSepData(extraResults[1].value);
-        }
-      } else {
-        setError(
-          fedResult.reason instanceof Error
-            ? fedResult.reason.message
-            : 'Federation lookup failed.',
-        );
-        setLoading(false);
-        return;
+    async function runCheck(label: string, check: () => Promise<void>) {
+      try {
+        await check();
+        if (!isCurrent()) return;
+        setFailedChecks((current) => {
+          const next = { ...current };
+          delete next[label];
+          return next;
+        });
+      } catch (err: unknown) {
+        if (!isCurrent()) return;
+        setFailedChecks((current) => ({
+          ...current,
+          [label]: {
+            message: err instanceof Error ? err.message : `${label} failed.`,
+            retry: async () => {
+              setLoading(true);
+              await runCheck(label, check);
+              if (isCurrent()) setLoading(false);
+            },
+          },
+        }));
       }
-
-      if (tomlPromise && results[1].status === 'fulfilled' && results[1].value)
-        setTomlData(results[1].value);
-      if (sepPromise && results[2].status === 'fulfilled' && results[2].value)
-        setSepData(results[2].value);
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'An unexpected error occurred.');
-    } finally {
-      setLoading(false);
     }
+
+    const domain = type === 'domain' ? stripProtocol(v) : type === 'federation' ? v.split('*')[1] : null;
+
+    const checkDomain = (host: string) =>
+      Promise.all([
+        runCheck('stellar.toml', async () => {
+          const data = await fetchStellarToml(host);
+          if (isCurrent()) setTomlData(data);
+        }),
+        runCheck('SEP support', async () => {
+          const data = await fetchSepSupport(host);
+          if (isCurrent()) setSepData(data);
+        }),
+      ]);
+
+    await Promise.all([
+      runCheck('Federation lookup', async () => {
+        const data = await resolveFederation(v);
+        if (!isCurrent()) return;
+        setFedData(data);
+        if (!domain && data.homeDomain) await checkDomain(data.homeDomain);
+      }),
+      domain && checkDomain(domain),
+    ]);
+    if (isCurrent()) setLoading(false);
   }, []);
 
   useEffect(() => {
@@ -1018,7 +1033,18 @@ export function FederationTool() {
         />
       )}
 
-      {!loading && !error && !hasResults && (
+      {Object.entries(failedChecks).map(([label, failure]) => (
+        <ErrorState
+          key={label}
+          className="mb-4"
+          title={`${label} failed`}
+          message={failure.message}
+          onRetry={loading ? undefined : () => void failure.retry()}
+          retryLabel={`Retry ${label}`}
+        />
+      ))}
+
+      {!loading && !error && !hasResults && Object.keys(failedChecks).length === 0 && (
         <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border bg-muted/20 px-6 py-14 text-center">
           <div className="flex h-11 w-11 items-center justify-center rounded-full bg-muted/60 mb-4 text-muted-foreground">
             <Globe className="h-5 w-5" />
@@ -1043,7 +1069,7 @@ export function FederationTool() {
         </div>
       )}
 
-      {!loading && !error && hasResults && (
+      {hasResults && (
         <div className="space-y-4">
           <div className="flex flex-wrap items-end gap-2">
             <label className="flex-1 text-xs text-muted-foreground">

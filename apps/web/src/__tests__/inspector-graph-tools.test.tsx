@@ -209,9 +209,18 @@ describe('Inspector and Graph Tools (Issue #604)', () => {
       render(<InspectorTool />);
 
       expect(
-        screen.getByPlaceholderText(/Transaction hash, Stellar address \(G…\), or raw XDR/i),
+        screen.getByRole('textbox', { name: 'Inspector lookup' }),
       ).toBeInTheDocument();
       expect(screen.getByRole('button', { name: /Inspect/i })).toBeInTheDocument();
+    });
+
+    it('keeps the lookup name and format hint after typing', () => {
+      render(<InspectorTool />);
+      const input = screen.getByRole('textbox', { name: 'Inspector lookup' });
+      expect(input).toHaveAccessibleDescription(/transaction hash, Stellar address .* or raw XDR/i);
+      fireEvent.change(input, { target: { value: 'example' } });
+      expect(input).toHaveAccessibleName('Inspector lookup');
+      expect(input).toHaveAccessibleDescription(/transaction hash, Stellar address .* or raw XDR/i);
     });
 
     it('inspects a 64-char transaction hash and displays breakdown details', async () => {
@@ -219,9 +228,7 @@ describe('Inspector and Graph Tools (Issue #604)', () => {
 
       render(<InspectorTool />);
 
-      const input = screen.getByPlaceholderText(
-        /Transaction hash, Stellar address \(G…\), or raw XDR/i,
-      );
+      const input = screen.getByRole('textbox', { name: 'Inspector lookup' });
       fireEvent.change(input, {
         target: { value: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef' },
       });
@@ -296,9 +303,7 @@ describe('Inspector and Graph Tools (Issue #604)', () => {
 
       render(<InspectorTool />);
 
-      const input = screen.getByPlaceholderText(
-        /Transaction hash, Stellar address \(G…\), or raw XDR/i,
-      );
+      const input = screen.getByRole('textbox', { name: 'Inspector lookup' });
       fireEvent.change(input, { target: { value: xdrString } });
 
       fireEvent.click(screen.getByRole('button', { name: /Inspect/i }));
@@ -335,9 +340,7 @@ describe('Inspector and Graph Tools (Issue #604)', () => {
       render(<InspectorTool />);
 
       const address = 'GA5ZSEJYB37JRC5AVCIA5MOP4RHT3VM35KCEIWI6VH5XY4O2Y5JV3CJQ';
-      const input = screen.getByPlaceholderText(
-        /Transaction hash, Stellar address \(G…\), or raw XDR/i,
-      );
+      const input = screen.getByRole('textbox', { name: 'Inspector lookup' });
       fireEvent.change(input, { target: { value: address } });
 
       fireEvent.click(screen.getByRole('button', { name: /Inspect/i }));
@@ -370,9 +373,7 @@ describe('Inspector and Graph Tools (Issue #604)', () => {
 
       render(<InspectorTool />);
 
-      const input = screen.getByPlaceholderText(
-        /Transaction hash, Stellar address \(G…\), or raw XDR/i,
-      );
+      const input = screen.getByRole('textbox', { name: 'Inspector lookup' });
       fireEvent.change(input, {
         target: { value: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef' },
       });

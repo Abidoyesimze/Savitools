@@ -132,6 +132,7 @@ export default function QrHandoffTool() {
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const cameraRequest = useRef(0);
   const streamRef = useRef<MediaStream | null>(null);
   const collectorRef = useRef(createHandoffCollector(network));
 
@@ -148,6 +149,7 @@ export default function QrHandoffTool() {
   }, [network]);
 
   const stopCamera = useCallback(() => {
+    cameraRequest.current += 1;
     streamRef.current?.getTracks().forEach((track) => track.stop());
     streamRef.current = null;
     if (videoRef.current) videoRef.current.srcObject = null;
@@ -272,6 +274,7 @@ export default function QrHandoffTool() {
   );
 
   const startCamera = useCallback(async () => {
+    const request = ++cameraRequest.current;
     setScan({ kind: 'starting', message: 'Requesting camera access…' });
     setScanNote('');
     resetCollector();
@@ -289,13 +292,20 @@ export default function QrHandoffTool() {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: 'environment' },
       });
+      if (request !== cameraRequest.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
       streamRef.current = stream;
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
         await videoRef.current.play().catch(() => undefined);
       }
-      setScan({ kind: 'scanning', message: 'Point the camera at the frames.' });
+      if (request === cameraRequest.current) {
+        setScan({ kind: 'scanning', message: 'Point the camera at the frames.' });
+      }
     } catch {
+      if (request !== cameraRequest.current) return;
       setScan({
         kind: 'blocked',
         message:
@@ -520,7 +530,15 @@ export default function QrHandoffTool() {
               <h2 className="text-sm font-semibold">Scan QR frames</h2>
               <button
                 type="button"
-                onClick={scan.kind === 'scanning' ? stopCamera : startCamera}
+                disabled={scan.kind === 'starting'}
+                onClick={() => {
+                  if (scan.kind === 'scanning') {
+                    stopCamera();
+                    setScan({ kind: 'idle', message: '' });
+                  } else {
+                    void startCamera();
+                  }
+                }}
                 className="inline-flex items-center gap-1.5 rounded-md border border-border px-3 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground"
               >
                 {scan.kind === 'scanning' ? (
